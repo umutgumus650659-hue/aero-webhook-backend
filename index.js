@@ -760,7 +760,7 @@ app.post('/webhook/yemeksepeti', async (req, res) => {
 });
 
 // ============================================================================
-// 5. DURUM GÜNCELLEME & PLATFORM GERİ BİLDİRİMLERİ (TAM UYUMLU STATÜ BİLDİRİMİ)
+// 5. DURUM GÜNCELLEME & PLATFORM GERİ BİLDİRİMLERİ (ÇİFT KANAL YEDEKLİ BİLDİRİM)
 // ============================================================================
 async function sendTrendyolStatusUpdate(supplierId, orderId, durum, apiKeys) {
   try {
@@ -829,11 +829,33 @@ async function sendYemeksepetiStatusUpdate(restaurantId, orderCode, durum, apiKe
     else if (dLower.includes('teslim')) ysStatus = 'delivered';
     else if (dLower.includes('yolda') || dLower.includes('atandi') || dLower.includes('kurye') || dLower.includes('dagitim')) ysStatus = 'in_delivery';
 
-    await fetch(`https://connect.deliveryhero.com/api/v1/vendors/${restaurantId}/orders/${orderCode}/status`, {
+    console.log(`=== [YEMEKSEPETİ STATÜ GÜNCELLENİYOR: ${restaurantId} / Order: ${orderCode} -> Statü: ${ysStatus}] ===`);
+
+    // 1. Türkiye Bölgesel Entegrasyon Uç Noktası
+    const res1 = await fetch(`https://integration-middleware-tr.me.restaurant-partners.com/v2/orders/${orderCode}/status`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKeys.ysToken}` },
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${apiKeys.ysToken}`
+      },
       body: JSON.stringify({ status: ysStatus })
     });
+
+    if (res1.ok) {
+      console.log(`✅ Yemeksepeti TR Statü Güncellendi (${orderCode} -> ${ysStatus})`);
+    } else {
+      // 2. Yedek: Global Connect Delivery Hero Uç Noktası
+      const res2 = await fetch(`https://connect.deliveryhero.com/api/v1/vendors/${restaurantId}/orders/${orderCode}/status`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${apiKeys.ysToken}`
+        },
+        body: JSON.stringify({ status: ysStatus })
+      });
+      if (res2.ok) console.log(`✅ Yemeksepeti Global Statü Güncellendi (${orderCode} -> ${ysStatus})`);
+      else console.error(`⚠️ Yemeksepeti Statü Hatası (${orderCode}):`, await res2.text());
+    }
   } catch (e) {
     console.error('Yemeksepeti Status Bildirim Hatası:', e.message);
   }
